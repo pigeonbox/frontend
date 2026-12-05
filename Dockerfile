@@ -29,10 +29,13 @@ FROM nginxinc/nginx-unprivileged:1.31-alpine
 COPY --from=build /src/dist /usr/share/nginx/html
 COPY docker/nginx.conf.template /etc/nginx/templates/default.conf.template
 # envsubst 默认值：独立/边车模式直连本机后端；k8s 由 chart 注入 Service DNS
+# PB_BASE_PATH：二级路径部署前缀（如 /filecodebox，空=根路径）。非空时后端
+# 必须同步设 PB_SERVER_BASE_PATH（本模板原样透传路径，不剥前缀）。
 ENV BACKEND_HOST=127.0.0.1 \
     BACKEND_PORT=12345 \
     CLIENT_MAX_BODY_SIZE=8192m \
-    CSP_CONNECT_SRC="'self'"
+    CSP_CONNECT_SRC="'self'" \
+    PB_BASE_PATH=
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
     CMD wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1
