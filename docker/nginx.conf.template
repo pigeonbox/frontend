@@ -123,8 +123,13 @@ server {
     location ~ ^/(share|user|admin|chunk|api|anonymous|download|notifies|presign|request|setup|ping|openapi\.json|health|live|ready|readyz|version|qrcode|preview|robots\.txt)(/|$) {
         proxy_pass http://${BACKEND_HOST}:${BACKEND_PORT};
         proxy_connect_timeout 15s;
+        # 请求体上传（JSON，小体量）两次写之间给 60s；
         proxy_send_timeout 60s;
-        proxy_read_timeout 60s;
+        # 等后端响应给 3 分钟余量（core#247）：慢查询/慢下游超过 60s 会被 502 掐断，
+        # 且后端因「未进中间件」零记录（现已由 core 连接层补 http conn interrupted
+        # 日志 + http_conn_interrupt_total 指标）。超过 180s 视为真异常，502 由
+        # nginx access log 留痕。
+        proxy_read_timeout 180s;
     }
 
     # ── 带哈希的构建产物：本地长缓存 ────────────────────────────
