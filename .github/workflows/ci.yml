@@ -9,6 +9,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -118,6 +119,31 @@ jobs:
           fi
           rm -f "$mut"
           echo "✓ CSP connect-src 注入守卫通过（${csp_n} 处）"
+      - name: nginx 模板守卫(通用 API 必须收紧请求体上限与超时 · frontend#204)
+        run: |
+          set -euo pipefail
+          tpl="docker/nginx.conf.template"
+          # 通用 API location 块内必须独立声明 client_max_body_size（不得继承 8192m）与 client_body_timeout
+          gen_block=$(sed -n '/location ~ \^\${PB_BASE_PATH}\/(share|user|admin/,/^    }/p' "$tpl")
+          echo "$gen_block" | grep -Eq 'client_max_body_size[[:space:]]+[0-9]+[mMkK];' || {
+            echo "::error::通用 API location 未独立收紧 client_max_body_size（frontend#204）"
+            exit 1
+          }
+          echo "$gen_block" | grep -Eq 'client_body_timeout[[:space:]]+[0-9]+s;' || {
+            echo "::error::通用 API location 缺 client_body_timeout（frontend#204）"
+            exit 1
+          }
+          echo "✓ nginx 通用 API 请求体上限与超时守卫通过"
+      - name: Node 构建版本一致性守卫(Dockerfile 与 CI 同大版本 · frontend#205)
+        run: |
+          set -euo pipefail
+          df_node=$(sed -n 's/^FROM[[:space:]].*node:\([0-9][0-9]*\)-alpine.*/\1/p' Dockerfile | head -1)
+          ci_node=$(sed -n 's/.*node-version:[[:space:]]*"\([0-9][0-9]*\)".*/\1/p' .github/workflows/ci.yml | head -1)
+          if [ -z "$df_node" ] || [ "$df_node" != "$ci_node" ]; then
+            echo "::error::Dockerfile node:${df_node:-?} 与 ci.yml node-version:${ci_node:-?} 不一致（frontend#205）"
+            exit 1
+          fi
+          echo "✓ Node 大版本一致: ${df_node}"
       - name: Typecheck(壳+core 源)
         run: npm run typecheck
       # frontend#170 覆盖守卫：tgz 的 views 必须真入 typecheck 程序——

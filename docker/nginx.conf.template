@@ -44,6 +44,8 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # 流式大通道的全局上限（分片/预签名/下载直传）；通用 JSON 接口在
+    # 下方 location 内单独收紧（frontend#204）。
     client_max_body_size ${CLIENT_MAX_BODY_SIZE};
 
     # ── 安全响应头（2026-10-05 审计加固）────────────────────────
@@ -125,6 +127,13 @@ server {
     location ~ ^${PB_BASE_PATH}/(share|user|admin|chunk|api|anonymous|download|notifies|presign|request|setup|ping|openapi\.json|health|live|ready|readyz|version|qrcode|preview|robots\.txt)(/|$) {
         proxy_pass http://${BACKEND_HOST}:${BACKEND_PORT};
         proxy_connect_timeout 15s;
+        # 通用 JSON 接口上限收紧到 32MB（frontend#204）：server 块的 8192m 只该
+        # 由流式通道继承——匿名请求可借通用接口（/anonymous/generate、/admin/*、
+        # /user/* …）用 chunked 请求体往前端容器磁盘缓冲 8GB（磁盘填满 DoS）。
+        # 32MB ≥ multi-direct 与 MCP base64 所需；流式大上传走上方已关缓冲的
+        # chunk/ / api/v1/presign 位置，不受本值影响。
+        client_max_body_size 32m;
+        client_body_timeout 60s;
         # 请求体上传（JSON，小体量）两次写之间给 60s；
         proxy_send_timeout 60s;
         # 等后端响应给 3 分钟余量（core#247）：慢查询/慢下游超过 60s 会被 502 掐断，
